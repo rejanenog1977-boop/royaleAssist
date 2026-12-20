@@ -8,12 +8,30 @@ object VerifyCheck {
     /** RoyaleAPI's host, without "www." ("royaleapi.com"). */
     val HOST: String = RoyaleApiWeb.BASE.substringAfter("://").substringBefore('/').removePrefix("www.")
 
+    /**
+     * Titles of Cloudflare's interstitial. Cloudflare localizes it to the browser language
+     * ("Um momento…" in Portuguese), so matching only "Just a moment" closed the verifier early.
+     */
+    private val CHALLENGE_TITLES = listOf(
+        "just a moment", "um momento", "un momento", "un instant", "einen moment",
+        "attention required", "checking your browser",
+    )
+
+    fun isChallengeTitle(title: String?): Boolean {
+        val t = title.orEmpty()
+        return CHALLENGE_TITLES.any { t.contains(it, ignoreCase = true) }
+    }
+
     /** True once a real RoyaleAPI page has loaded (not Cloudflare's "Just a moment..." interstitial). */
     fun passed(title: String?, url: String?): Boolean {
         val t = title.orEmpty()
         val u = url.orEmpty()
-        return t.isNotBlank() && !t.contains("Just a moment", ignoreCase = true) && u.startsWith(RoyaleApiWeb.BASE)
+        return t.isNotBlank() && !isChallengeTitle(t) && u.startsWith(RoyaleApiWeb.BASE)
     }
+
+    /** Like [passed], but also requires the `cf_clearance` cookie, which only exists once the challenge is solved. */
+    fun passed(title: String?, url: String?, hasClearance: Boolean): Boolean =
+        hasClearance && passed(title, url)
 
     /**
      * True for a cookie of royaleapi.com or one of its subdomains: `cf_clearance`, `__cf_bm` and the

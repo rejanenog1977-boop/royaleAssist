@@ -74,10 +74,11 @@ class VerifyActivity : ComponentActivity() {
     private fun checkPassed() {
         if (done) return
         val title = web.title.orEmpty()
-        if (!VerifyCheck.passed(title, web.url)) return
+        // Only done once cf_clearance exists: a translated challenge title must not end the verifier early.
+        val ok = CookieManager.getInstance().getCookie(RoyaleApiWeb.BASE)?.contains("cf_clearance=") == true
+        if (!VerifyCheck.passed(title, web.url, ok)) return
         done = true
         CookieManager.getInstance().flush()
-        val ok = CookieManager.getInstance().getCookie(RoyaleApiWeb.BASE)?.contains("cf_clearance=") == true
         L.i("verify: passed ('$title'), cf_clearance=$ok")
         RoyaleApiHealth.shared.reportOk("verifier")
         _verified.value = _verified.value + 1

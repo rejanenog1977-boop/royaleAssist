@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.macle.royaleassist.lookup.SupercellToken
 import com.macle.royaleassist.ocr.ScanRegion
 import com.macle.royaleassist.cache.CacheTtl
 import kotlinx.coroutines.flow.Flow
@@ -107,13 +108,14 @@ class Settings(
         }
     }
 
-    val apiToken: Flow<String?> = store.data.map { it[tokenKey]?.takeIf { t -> t.isNotBlank() } }
+    val apiToken: Flow<String?> = store.data.map { SupercellToken.sanitize(it[tokenKey]).takeIf { t -> t.isNotEmpty() } }
 
     suspend fun currentToken(): String? = apiToken.first()
 
     suspend fun setApiToken(token: String?) {
         store.edit { prefs ->
-            if (token.isNullOrBlank()) prefs.remove(tokenKey) else prefs[tokenKey] = token.trim()
+            val clean = SupercellToken.sanitize(token)
+            if (clean.isEmpty()) prefs.remove(tokenKey) else prefs[tokenKey] = clean
         }
     }
 

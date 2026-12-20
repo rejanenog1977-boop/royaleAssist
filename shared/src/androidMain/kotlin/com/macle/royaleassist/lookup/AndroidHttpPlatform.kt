@@ -70,4 +70,8 @@ class AndroidHttpPlatform(private val context: Context) : HttpPlatform {
     override fun evictConnections() {
         okHttp.connectionPool.evictAll()
     }
+
+    private val browserFetcher by lazy { WebViewHtmlFetcher(context) }
+
+    override suspend fun fetchHtmlInBrowser(url: String): String? = browserFetcher.fetch(url)
 }
