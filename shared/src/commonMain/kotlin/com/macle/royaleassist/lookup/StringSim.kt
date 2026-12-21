@@ -123,6 +123,30 @@ object StringSim {
             // Non-letter names (rare) – compare raw.
             return if (a.trim() == b.trim()) 1.0 else 0.0
         }
-        return (jaroWinkler(na, nb) + levenshteinRatio(na, nb)) / 2.0
+        val base = (jaroWinkler(na, nb) + levenshteinRatio(na, nb)) / 2.0
+        // Second chance for names that differ only by digit/letter look-alikes and doubled strokes
+        // ("G1137" read as "GIB7": "11" -> "I", "3" -> "B"). Capped below 1.0 so an exact match
+        // always beats it, and only ever raises the score.
+        if (base >= LOOKALIKE_CAP) return base
+        val fa = collapseRuns(foldLookalikes(na))
+        val fb = collapseRuns(foldLookalikes(nb))
+        if (fa.length < 3 || fb.length < 3) return base
+        val loose = (jaroWinkler(fa, fb) + levenshteinRatio(fa, fb)) / 2.0
+        return max(base, min(LOOKALIKE_CAP, loose))
+    }
+
+    /** Highest score the look-alike pass can give. */
+    const val LOOKALIKE_CAP = 0.9
+
+    /** Digits the game font makes look like letters, on top of [normalize]: 3/8 -> b, 6 -> g, 2 -> z. */
+    internal fun foldLookalikes(s: String): String = s.map {
+        when (it) { '3', '8' -> 'b'; '6' -> 'g'; '2' -> 'z'; else -> it }
+    }.joinToString("")
+
+    /** "gllb7" -> "glb7": OCR merges two neighbouring identical strokes into one character. */
+    internal fun collapseRuns(s: String): String {
+        val sb = StringBuilder()
+        for (c in s) if (sb.isEmpty() || sb.last() != c) sb.append(c)
+        return sb.toString()
     }
 }
