@@ -83,7 +83,7 @@ object NamePicker {
             // Misreads of badges/icons by the Devanagari, Bengali or CJK models: very low confidence.
             letters <= 3 && l.confidence < 0.3f && !(l.warmth >= WARM && isLatin(l)) && all.any { it !== l && it.confidence >= 0.4f && Scripts.letterCount(it.text) >= 2 &&
                 !isGameLabel(it.text) && !isMostlyDigits(it.text) && !ClanText.isNoClanPlaceholder(it.text) } -> "low-confidence fragment"
-            !isLatin(l) && letters <= 2 && l.confidence < 0.7f &&
+            !isLatin(l) && letters <= 2 && l.confidence < 0.7f && l.warmth < WARM &&
                 all.any { it !== l && isLatin(it) && Scripts.letterCount(it.text) >= 2 && !isGameLabel(it.text) && !isMostlyDigits(it.text) } ->
                 "short low-confidence non-Latin fragment"
             else -> null

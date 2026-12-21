@@ -52,4 +52,18 @@ class LeagueAnchorTest {
         assertEquals("世女一W#1Female", p.name?.text)
         assertNull(p.clan)
     }
+
+    @Test
+    fun shortPinkHangulNameBeatsTheWhiteClanLine() {
+        // "품바" (pink, 2 letters, weak reading) above the clan "Mental Breaker" and "Liga 5".
+        val hangul = OcrLine("품바", Box(68, 72, 122, 100), 0.4f, "korean", warmth = 0.3)
+        val mb = l("Mental Breaker", 66, 110, 246, 134, conf = 0.9f)
+        val withLeague = NamePicker.pick(listOf(hangul, mb, league) + others)
+        assertEquals("품바", withLeague.name?.text)
+        assertEquals("Mental Breaker", withLeague.clan?.text)
+        // Without the league line the colour alone must keep the name.
+        val noLeague = NamePicker.pick(listOf(hangul, mb) + others)
+        assertEquals("품바", noLeague.name?.text)
+        assertEquals("Mental Breaker", noLeague.clan?.text)
+    }
 }
