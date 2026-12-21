@@ -68,3 +68,26 @@ class BattleLogTest {
         assertEquals(1.5f, p.scale)
     }
 }
+
+class CurrentDeckFallbackTest {
+    private fun card(n: String, evo: Int? = null) = com.macle.royaleassist.lookup.ApiCard(n, level = 11, maxLevel = 14, evolutionLevel = evo)
+
+    @Test
+    fun buildsDeckFromCurrentDeck() {
+        val p = com.macle.royaleassist.lookup.ApiPlayer(
+            tag = "#ABC", name = "x",
+            currentDeck = listOf("Hog Rider", "Musketeer", "Fire Spirit", "Ice Spirit", "Cannon", "Skeletons", "The Log", "Fireball").map { card(it) },
+        )
+        val last = BattleLog.fromCurrentDeck(p)
+        assertNotNull(last)
+        assertEquals(8, last!!.cards.size)
+        assertEquals(BattleLog.CURRENT_DECK_MODE, last.mode)
+        assertEquals("hog-rider", last.cards[0].key)
+        assertEquals(11, last.cards[0].level)
+    }
+
+    @Test
+    fun emptyCurrentDeckGivesNull() {
+        assertEquals(null, BattleLog.fromCurrentDeck(com.macle.royaleassist.lookup.ApiPlayer(tag = "#A", name = "x")))
+    }
+}

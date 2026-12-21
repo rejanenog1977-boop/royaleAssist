@@ -93,6 +93,19 @@ object BattleLog {
         }
     }
 
+    const val CURRENT_DECK_MODE = "Current deck"
+
+    /** The deck from `/players/{tag}` `currentDeck`, or null when it has no cards. Used only when no battle deck is available. */
+    fun fromCurrentDeck(p: ApiPlayer): LastBattle? {
+        val cards = p.currentDeck.take(8).map { c ->
+            val evo = (c.evolutionLevel ?: 0) > 0
+            val icon = if (evo) c.iconUrls?.evolutionMedium ?: c.iconUrls?.medium else c.iconUrls?.medium
+            DeckCard(c.name, apiDisplayLevel(c), icon, key = c.name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-'))
+        }
+        if (cards.isEmpty()) return null
+        return LastBattle(CURRENT_DECK_MODE, null, cards, "Clash Royale API currentDeck")
+    }
+
     /** Base card key: evolution ("-ev1") and hero ("-hero") variants count as the same card. */
     fun baseKey(c: DeckCard): String {
         val k = c.key ?: c.name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')

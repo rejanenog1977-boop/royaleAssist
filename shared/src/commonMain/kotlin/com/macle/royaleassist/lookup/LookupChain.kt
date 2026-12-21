@@ -585,7 +585,32 @@ class LookupChain(
      * Official battle log (25 battles) with a token; otherwise the royaleapi.com battles page (newest
      * 5 battles), topped up from the player's Decks tab when that gives fewer than [MAX_DECKS].
      */
+    /**
+     * Last-battle decks first; when none can be read (no battle log, API error, RoyaleAPI blocked)
+     * and a token is set, fall back to the player's `currentDeck` from `/players/{tag}`.
+     */
     private suspend fun fetchDecks(ctx: Ctx, tag: String): Result<DeckInfo> {
+        val battleResult = fetchBattleDecks(ctx, tag)
+        if (battleResult.isSuccess) return battleResult
+        val token = ctx.token ?: return battleResult
+        return try {
+            val last = BattleLog.fromCurrentDeck(api.player(tag, token))
+            if (last == null) {
+                ctx.log("battle: currentDeck fallback empty")
+                battleResult
+            } else {
+                ctx.log("battle: no battle deck, using currentDeck (${last.cards.size} cards)")
+                Result.success(DeckInfo(last, listOf(RecentDeck(last.cards, lastMode = last.mode))))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ctx.log("battle: currentDeck fallback failed: ${e.message}")
+            battleResult
+        }
+    }
+
+    private suspend fun fetchBattleDecks(ctx: Ctx, tag: String): Result<DeckInfo> {
         ctx.battles[tag]?.takeIf { it.isNotEmpty() }?.let { battles ->
             var decks = BattleLog.uniqueDecks(battles, MAX_DECKS)
             if (decks.size < MAX_DECKS && battles.first().source.startsWith("royaleapi")) {
