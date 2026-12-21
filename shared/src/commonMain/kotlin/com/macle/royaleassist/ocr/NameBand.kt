@@ -1,0 +1,100 @@
+package com.macle.royaleassist.ocr
+
+import com.macle.royaleassist.image.ArgbImage
+
+/**
+ * Finds the opponent's name by colour instead of by text: the game draws it in saturated pink or
+ * orange, the clan and league in white. That works even when the recognizers return nothing for a
+ * short, outlined name ("YE", "aña"), and [warmMask] turns it into black-on-white text that the
+ * recognizers read far better than the gradient-and-outline original.
+ */
+object NameBand {
+    /**
+     * Tight box (in [img] coordinates) of the name-coloured text inside [search], or null when there
+     * are too few warm pixels. The densest run of rows wins (a pink tower or gift elsewhere in the
+     * strip is thinner), then the densest cluster of columns inside it.
+     */
+    fun find(img: ArgbImage, search: Box, minPixels: Int = 20): Box? {
+        val l = search.left.coerceIn(0, img.width - 1)
+        val t = search.top.coerceIn(0, img.height - 1)
+        val r = search.right.coerceIn(l + 1, img.width)
+        val b = search.bottom.coerceIn(t + 1, img.height)
+        val w = r - l
+        val h = b - t
+        val rows = IntArray(h)
+        var total = 0
+        for (y in 0 until h) for (x in 0 until w) {
+            if (ColorStats.isWarm(img.getPixel(l + x, t + y))) { rows[y]++; total++ }
+        }
+        if (total < minPixels) return null
+        val rowMax = rows.max()
+        val rowThr = maxOf(2, rowMax / 5)
+        // Runs of rows at/above the threshold, bridging one-row gaps; keep the one with most pixels.
+        var bestStart = -1; var bestEnd = -1; var bestSum = 0
+        var y = 0
+        while (y < h) {
+            if (rows[y] < rowThr) { y++; continue }
+            val start = y
+            var end = y
+            var sum = 0
+            var gap = 0
+            while (y < h && gap <= 1) {
+                if (rows[y] >= rowThr) { end = y; gap = 0; sum += rows[y] } else gap++
+                y++
+            }
+            if (sum > bestSum) { bestSum = sum; bestStart = start; bestEnd = end }
+        }
+        if (bestStart < 0 || bestEnd - bestStart + 1 < 6) return null
+        val runH = bestEnd - bestStart + 1
+        val cols = IntArray(w)
+        for (yy in bestStart..bestEnd) for (x in 0 until w) {
+            if (ColorStats.isWarm(img.getPixel(l + x, t + yy))) cols[x]++
+        }
+        // Column clusters: neighbouring columns with warm pixels, joined across gaps up to one text height.
+        var bs = -1; var be = -1; var bSum = 0
+        var x = 0
+        while (x < w) {
+            if (cols[x] == 0) { x++; continue }
+            val s = x
+            var e = x
+            var sum = 0
+            var gap = 0
+            while (x < w && gap <= runH) {
+                if (cols[x] > 0) { e = x; gap = 0; sum += cols[x] } else gap++
+                x++
+            }
+            if (sum > bSum) { bSum = sum; bs = s; be = e }
+        }
+        if (bs < 0 || be - bs + 1 < 4) return null
+        val pad = 2
+        return Box(
+            (l + bs - pad).coerceAtLeast(0), (t + bestStart - pad).coerceAtLeast(0),
+            (l + be + 1 + pad).coerceAtMost(img.width), (t + bestEnd + 1 + pad).coerceAtMost(img.height),
+        )
+    }
+
+    /**
+     * [box] of [img] as black text on white: warm pixels (and one pixel around each, so thin strokes
+     * survive the upscaling) black, everything else white.
+     */
+    fun warmMask(img: ArgbImage, box: Box): ArgbImage {
+        val l = box.left.coerceIn(0, img.width - 1)
+        val t = box.top.coerceIn(0, img.height - 1)
+        val w = (box.right.coerceIn(l + 1, img.width)) - l
+        val h = (box.bottom.coerceIn(t + 1, img.height)) - t
+        val warm = BooleanArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) warm[y * w + x] = ColorStats.isWarm(img.getPixel(l + x, t + y))
+        val out = IntArray(w * h) { WHITE }
+        for (y in 0 until h) for (x in 0 until w) {
+            if (!warm[y * w + x]) continue
+            for (dy in -1..1) for (dx in -1..1) {
+                val nx = x + dx; val ny = y + dy
+                if (nx in 0 until w && ny in 0 until h) out[ny * w + nx] = BLACK
+            }
+        }
+        return ArgbImage(w, h, out)
+    }
+
+    private const val WHITE = -1          // 0xFFFFFFFF
+    private const val BLACK = 0xFF000000.toInt()
+}

@@ -31,7 +31,7 @@ object ColorStats {
         return if (n == 0) 0.0 else warm.toDouble() / n
     }
 
-    private fun isWarm(c: Int): Boolean {
+    internal fun isWarm(c: Int): Boolean {
         val hsv = colorToHsv(c)
         val h = hsv[0]
         return hsv[1] > 0.45f && hsv[2] > 0.55f && (h >= 290f || h < 70f)

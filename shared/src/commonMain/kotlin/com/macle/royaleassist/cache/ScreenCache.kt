@@ -85,6 +85,12 @@ class ScreenCache(private val dao: CacheDao, private val clock: () -> Long = ::n
     /** Remembers [result] for the screen [keys] (replacing an older entry for the same screen). */
     suspend fun put(keys: Keys, result: LookupResult) = mutex.withLock {
         val tag = result.stats?.tag ?: result.hit?.tag ?: return@withLock
+        // A best guess or a game label ("Liga 5") must never be replayed for later screens: the same
+        // wrong player would be shown for every opponent whose boxes look alike.
+        if (!result.strongMatch || com.macle.royaleassist.ocr.NamePicker.isGameLabel(keys.nameText)) {
+            L.i("screen cache: not stored ('${keys.nameText}' is ${if (result.strongMatch) "a game label" else "only a best guess"})")
+            return@withLock
+        }
         val now = clock()
         val list = entries(now)
         // An entry for the same screen (same boxes, hashes alike) is replaced.

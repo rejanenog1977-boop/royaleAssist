@@ -8,6 +8,7 @@ import com.macle.royaleassist.lookup.LookupResult
 import com.macle.royaleassist.ocr.Box
 import com.macle.royaleassist.ocr.ColorStats
 import com.macle.royaleassist.lookup.StringSim
+import com.macle.royaleassist.ocr.NameBand
 import com.macle.royaleassist.ocr.NamePick
 import com.macle.royaleassist.ocr.NamePicker
 import com.macle.royaleassist.ocr.LineReader
@@ -239,7 +240,7 @@ class Analyzer(
                 if (above != null) {
                     // A short Latin name ("YE") is read by ML Kit's Latin model on the upscaled strip first;
                     // Tesseract's Arabic model would turn it into Arabic look-alikes.
-                    val latin = readLatinStrip(src, above, name.box)
+                    val latin = readNameBand(src, above, name.box)
                     val tess = if (latin == null) {
                         tesseract.readLine(src.crop(above.left, above.top, above.width, above.height)).firstOrNull()
                             ?.takeIf { acceptTesseract(it, mlKitConfidence = 0f) }
@@ -252,7 +253,7 @@ class Analyzer(
                         lines = (lines.map { if (it === name) clanLine else it } + found).sortedBy { it.box.top }
                         pick = pick.copy(
                             name = found, clan = clanLine,
-                            reason = if (latin != null) "Latin model read a name above the only line" else "Tesseract read a name above the only line",
+                            reason = if (latin != null) "name found by colour above the only line" else "Tesseract read a name above the only line",
                         )
                         tessUsed = tess != null
                         L.i("analyze: found name '${found.text}' (${found.source}) above '${name.text}'")
@@ -273,18 +274,37 @@ class Analyzer(
         return Triple(lines, pick, tessUsed)
     }
 
-    /** ML Kit Latin model on the upscaled strip [strip] (above the clan line [clan]); null when nothing name-like is there. */
-    private suspend fun readLatinStrip(src: ArgbImage, strip: Box, clan: Box): OcrLine? {
-        val crop = src.crop(strip.left, strip.top, strip.width, strip.height)
-        val scale = (110f / clan.height.coerceAtLeast(1)).coerceIn(3f, 6f)
-        val (img, s) = Preprocess.apply(crop, Prep.UPSCALE, forcedScale = scale)
-        val found = ocr.recognizeRaw(img, s, setOf("latin")).values.flatten()
-            .map { it.copy(box = it.box.offset(strip.left, strip.top)) }
-        val line = found
-            .filter { NamePicker.rejectReason(it, found, null) == null && NamePicker.isLatin(it) && it.confidence >= 0.2f }
-            .maxWithOrNull(compareBy<OcrLine>({ it.box.height }, { it.confidence }))
-            ?: return null
-        return line.copy(source = "latin+strip", warmth = ColorStats.warmFraction(src, line.box))
+    /**
+     * Reads the name in [strip] (the area above the clan line [clan]). The name is located by its
+     * pink/orange colour ([NameBand]) and read twice, as it is and as a black-on-white colour key,
+     * by every ML Kit model at 3-6x; the most confident reading in a script its model fits wins
+     * (a tie goes to the Latin model). Null when nothing name-like is read.
+     */
+    private suspend fun readNameBand(src: ArgbImage, strip: Box, clan: Box): OcrLine? {
+        val band = NameBand.find(src, strip)
+        val area = band ?: strip
+        val h = (band?.height ?: clan.height).coerceAtLeast(1)
+        val scale = (110f / h).coerceIn(3f, 6f)
+        val variants = buildList {
+            add("crop" to src.crop(area.left, area.top, area.width, area.height))
+            if (band != null) add("mask" to NameBand.warmMask(src, area))
+        }
+        val readings = mutableListOf<OcrLine>()
+        for ((tag, crop) in variants) {
+            val (img, s) = Preprocess.apply(crop, Prep.UPSCALE, forcedScale = scale)
+            for ((source, lines) in ocr.recognizeRaw(img, s, null)) {
+                for (l in lines) {
+                    val fits = Scripts.fitFraction(l.text, source) >= 0.5 || Scripts.mixedFit(l.text, source)
+                    if (fits) readings += l.copy(box = area, source = "$source+$tag", warmth = if (band != null) 1.0 else 0.0)
+                }
+            }
+        }
+        val best = readings
+            .map { it.copy(text = trimStrayTokens(it.text)) }
+            .filter { Scripts.letterCount(it.text) >= 2 && !NamePicker.isGameLabel(it.text) && !NamePicker.isMostlyDigits(it.text) && it.confidence >= 0.2f }
+            .maxByOrNull { it.confidence + if (it.source.startsWith("latin")) 0.05f else 0f }
+        L.i("analyze: name band ${band ?: "not found (strip)"} -> ${best?.let { "'${it.text}' (${it.source} ${fmt2(it.confidence)})" } ?: "nothing read"}")
+        return best?.copy(warmth = ColorStats.warmFraction(src, area))
     }
 
     suspend fun analyze(src: ArgbImage, exclude: Box? = null): Analysis {

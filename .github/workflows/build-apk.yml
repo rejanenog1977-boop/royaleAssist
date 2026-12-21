@@ -22,6 +22,13 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      # Chave de debug fixa: sem ela cada execução gera uma chave nova e o Android não deixa instalar
+      # o APK novo por cima do antigo (é preciso desinstalar e perde-se token e configurações).
+      - name: Use fixed debug signing key
+        run: |
+          mkdir -p ~/.android
+          cp .github/ci-debug.keystore ~/.android/debug.keystore
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests (shared, JVM)
