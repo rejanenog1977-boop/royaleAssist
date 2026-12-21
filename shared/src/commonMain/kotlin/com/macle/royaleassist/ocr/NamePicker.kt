@@ -81,7 +81,7 @@ object NamePicker {
             isMostlyDigits(l.text) -> "number/timer"
             letters < 2 -> "fewer than 2 letters"
             // Misreads of badges/icons by the Devanagari, Bengali or CJK models: very low confidence.
-            letters <= 3 && l.confidence < 0.3f && all.any { it !== l && it.confidence >= 0.4f && Scripts.letterCount(it.text) >= 2 &&
+            letters <= 3 && l.confidence < 0.3f && !(l.warmth >= WARM && isLatin(l)) && all.any { it !== l && it.confidence >= 0.4f && Scripts.letterCount(it.text) >= 2 &&
                 !isGameLabel(it.text) && !isMostlyDigits(it.text) && !ClanText.isNoClanPlaceholder(it.text) } -> "low-confidence fragment"
             !isLatin(l) && letters <= 2 && l.confidence < 0.7f &&
                 all.any { it !== l && isLatin(it) && Scripts.letterCount(it.text) >= 2 && !isGameLabel(it.text) && !isMostlyDigits(it.text) } ->
@@ -108,8 +108,8 @@ object NamePicker {
         val placeholders = lines.filter { ClanText.isNoClanPlaceholder(it.text) }
         val rejected = lines.filter { it !in c }.joinToString { "'${it.text}' (${rejectReason(it, lines, exclude)})" }
         val warm = c.filter { it.warmth >= WARM }
-        val name: OcrLine
-        val why: String
+        var name: OcrLine
+        var why: String
         if (warm.isNotEmpty()) {
             name = warm.maxWith(compareBy<OcrLine>({ it.box.height }, { it.warmth }))
             why = "tallest name-coloured line (warmth ${com.macle.royaleassist.text.fmt2(name.warmth)})"
@@ -119,7 +119,18 @@ object NamePicker {
             why = "tallest line (no name-coloured line)"
         }
         // The clan slot may hold "No Clan" (and translations): then the player has no clan.
-        val slot = clanFor(name, clanCandidates(lines, exclude) + placeholders)
+        var slot = clanFor(name, clanCandidates(lines, exclude) + placeholders)
+        // Layout anchor: the HUD always stacks name / clan / "League N". If the picked "name" sits right
+        // on top of the league line with no clan slot, it is really the clan and the name is the line above
+        // it, even one the filters rejected (a short pink "YE" read with low confidence).
+        if (slot == null && placeholders.isEmpty()) {
+            val above = nameAboveClan(name, lines, exclude)
+            if (above != null) {
+                why = "league line anchor: '${name.text}' is the clan, name '${above.text}' above it; $why"
+                slot = name
+                name = above
+            }
+        }
         val noClan = slot != null && ClanText.isNoClanPlaceholder(slot.text)
         val clan = slot?.takeUnless { noClan }
         val (league, trophies) = rankInfo(name, lines)
@@ -129,6 +140,31 @@ object NamePicker {
                 if (rejected.isNotEmpty()) "; rejected $rejected" else "",
             noClan, league, trophies, decorated,
         )
+    }
+
+    /**
+     * When [clan] has a league label right below it (aligned, nothing in between), the line directly
+     * above it that is not a label, number or placeholder: the real name. Null when the stack does
+     * not look like name / clan / league, or nothing is above.
+     */
+    fun nameAboveClan(clan: OcrLine, lines: List<OcrLine>, exclude: Box?): OcrLine? {
+        val cb = clan.box
+        val h = cb.height.coerceAtLeast(1)
+        val hasLeagueBelow = lines.any { l ->
+            l !== clan && isLeagueLabel(l.text) && l.box.top >= cb.centerY &&
+                l.box.top - cb.bottom <= 1.5 * h && abs(l.box.left - cb.left) <= 2.5 * h
+        }
+        if (!hasLeagueBelow) return null
+        return lines
+            .filter { l ->
+                val b = l.box
+                l !== clan && b.height > 0 && b.bottom <= cb.top + h / 2 && cb.top - b.bottom <= 2.4 * h &&
+                    abs(b.left - cb.left) <= 2.5 * max(h, b.height) &&
+                    (exclude == null || b.overlapRatio(exclude) < 0.3) &&
+                    !isGameLabel(l.text) && !isMostlyDigits(l.text) && !ClanText.isNoClanPlaceholder(l.text) &&
+                    Scripts.letterCount(l.text) >= 2
+            }
+            .minByOrNull { cb.top - it.box.bottom }
     }
 
     private fun effectiveHeight(l: OcrLine) = if (isLatin(l)) l.box.height.toDouble() else l.box.height * 0.8

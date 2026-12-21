@@ -164,7 +164,10 @@ class Analyzer(
         return o.copy(lines = lines, pick = o.pick.copy(name = newName, clan = newClan), refinements = o.refinements + notes)
     }
 
-    private suspend fun reread(src: ArgbImage, line: OcrLine, preferKorean: Boolean, notes: MutableList<String>, alignLeft: Int? = null): OcrLine {
+    private suspend fun reread(
+        src: ArgbImage, line: OcrLine, preferKorean: Boolean, notes: MutableList<String>, alignLeft: Int? = null,
+        allModels: Boolean = false,
+    ): OcrLine {
         val b = line.box
         val h = b.height.coerceAtLeast(1)
         val padded = Box(
@@ -177,7 +180,7 @@ class Analyzer(
         val (img, s) = Preprocess.apply(crop, Prep.UPSCALE, forcedScale = scale)
         // Latin text only needs the Latin model (the others read Latin too, but worse); other
         // scripts, and a clan next to a Hangul name, get every model.
-        val latinOnly = !preferKorean && Scripts.dominant(line.text) == UScript.LATIN &&
+        val latinOnly = !allModels && !preferKorean && Scripts.dominant(line.text) == UScript.LATIN &&
             line.text.none { isCjk(it) }
         val raw = ocr.recognizeRaw(img, s, if (latinOnly) setOf("latin") else null)
         val readings = raw.mapNotNull { (source, ls) ->
@@ -202,7 +205,7 @@ class Analyzer(
         } else {
             val script = Scripts.dominant(line.text)
             readings
-                .filter { r -> Scripts.fitFraction(r.text, r.source.removeSuffix("+2nd")) >= 0.5 }
+                .filter { r -> Scripts.fitFraction(r.text, r.source.removeSuffix("+2nd")) >= 0.5 || allModels && Scripts.mixedFit(r.text, r.source) }
                 .filter { r -> Scripts.dominant(r.text) == script || preferKorean && StringSim.hasHangul(r.text) }
                 .filter { r -> Scripts.letterCount(r.text) >= Scripts.letterCount(line.text) * 0.6 }
                 .maxByOrNull { it.confidence }
@@ -234,14 +237,25 @@ class Analyzer(
                 // in a script ML Kit cannot read (Arabic, Cyrillic). Read the strip above with Tesseract.
                 val above = regionAbove(name.box, src.width)
                 if (above != null) {
-                    val best = tesseract.readLine(src.crop(above.left, above.top, above.width, above.height))
-                        .firstOrNull()
-                    if (best != null && acceptTesseract(best, mlKitConfidence = 0f)) {
-                        val tLine = OcrLine(best.text, above, best.confidence / 100f, "tesseract-${best.lang}")
-                        lines = (lines + tLine).sortedBy { it.box.top }
-                        pick = pick.copy(name = tLine, clan = name, reason = "Tesseract read a name above the only line")
-                        tessUsed = true
-                        L.i("analyze: tesseract found name '${best.text}' above '${name.text}'")
+                    // A short Latin name ("YE") is read by ML Kit's Latin model on the upscaled strip first;
+                    // Tesseract's Arabic model would turn it into Arabic look-alikes.
+                    val latin = readLatinStrip(src, above, name.box)
+                    val tess = if (latin == null) {
+                        tesseract.readLine(src.crop(above.left, above.top, above.width, above.height)).firstOrNull()
+                            ?.takeIf { acceptTesseract(it, mlKitConfidence = 0f) }
+                    } else null
+                    val found = latin ?: tess?.let { OcrLine(it.text, above, it.confidence / 100f, "tesseract-${it.lang}") }
+                    if (found != null) {
+                        // The old "name" is the clan: read it again with every model (a clan like
+                        // "世女一 W #1 Female" mixes CJK and Latin; the Latin model alone drops the CJK part).
+                        val clanLine = reread(src, name, false, mutableListOf(), allModels = true)
+                        lines = (lines.map { if (it === name) clanLine else it } + found).sortedBy { it.box.top }
+                        pick = pick.copy(
+                            name = found, clan = clanLine,
+                            reason = if (latin != null) "Latin model read a name above the only line" else "Tesseract read a name above the only line",
+                        )
+                        tessUsed = tess != null
+                        L.i("analyze: found name '${found.text}' (${found.source}) above '${name.text}'")
                     }
                 }
             } else if (needsTesseract(name)) {
@@ -257,6 +271,20 @@ class Analyzer(
             }
         }
         return Triple(lines, pick, tessUsed)
+    }
+
+    /** ML Kit Latin model on the upscaled strip [strip] (above the clan line [clan]); null when nothing name-like is there. */
+    private suspend fun readLatinStrip(src: ArgbImage, strip: Box, clan: Box): OcrLine? {
+        val crop = src.crop(strip.left, strip.top, strip.width, strip.height)
+        val scale = (110f / clan.height.coerceAtLeast(1)).coerceIn(3f, 6f)
+        val (img, s) = Preprocess.apply(crop, Prep.UPSCALE, forcedScale = scale)
+        val found = ocr.recognizeRaw(img, s, setOf("latin")).values.flatten()
+            .map { it.copy(box = it.box.offset(strip.left, strip.top)) }
+        val line = found
+            .filter { NamePicker.rejectReason(it, found, null) == null && NamePicker.isLatin(it) && it.confidence >= 0.2f }
+            .maxWithOrNull(compareBy<OcrLine>({ it.box.height }, { it.confidence }))
+            ?: return null
+        return line.copy(source = "latin+strip", warmth = ColorStats.warmFraction(src, line.box))
     }
 
     suspend fun analyze(src: ArgbImage, exclude: Box? = null): Analysis {
