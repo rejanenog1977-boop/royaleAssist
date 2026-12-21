@@ -41,15 +41,15 @@ object NamePicker {
         // "League 5" in the game's languages ("Liga 5" pt/es/de/pl, "Ligue 5" fr, "Lega 5" it, "Lig 5" tr,
         // "Лига 5" ru, "リーグ5" ja, "리그 5" ko), also with a stray leading character from the badge
         // ("MLeague 5", "|League5"). Must stay first: [isLeagueLabel] uses index 0.
-        Regex("^[^a-z0-9]*[a-z]?[^a-z0-9]*(?:lea[gq]ue|ligue|liga|lega|lig|лига|リーグ|리그)\\s*\\d+\\W*$", RegexOption.IGNORE_CASE),
+        Regex("^[^a-z0-9]*[a-z]?[^a-z0-9]*(?:lea[gq]ue|ligue|liga|lega|lig|[Лл]ига|リーグ|리그)\\s*\\d+\\W*$", RegexOption.IGNORE_CASE),
         // "Time left" / "Tempo restante" / "Tiempo extra" / "Overtime"
         Regex("^(?:time\\s*left|(?:tempo|tiempo|temps|zeit)\\s*(?:restante|restant|extra|suppl[a-z]*|verbleibend)|restante|overtime)\\W*$", RegexOption.IGNORE_CASE),
         // "Next" / "Próxima" / "Siguiente" / "Suivante" / "Prossima" / "Nächste"
-        Regex("^(?:next|pr[oó]xima|siguiente|suivante|prossima|n[aä]chste)\\W*$", RegexOption.IGNORE_CASE),
+        Regex("^(?:next|pr[oóÓ]xima|siguiente|suivante|prossima|n[aäAÄ]chste)\\W*$", RegexOption.IGNORE_CASE),
         // "Max: 10" / "Máx.: 10"
-        Regex("^m[aá]x\\W*\\d*$", RegexOption.IGNORE_CASE),
+        Regex("^m[aáÁ]x\\W*\\d*$", RegexOption.IGNORE_CASE),
         Regex("^(king|princess)\\s*tower$", RegexOption.IGNORE_CASE),
-        Regex("^(?:level|n[ií]vel|nivel|niveau)\\s*\\d+$", RegexOption.IGNORE_CASE),
+        Regex("^(?:level|n[iíÍ]vel|nivel|niveau)\\s*\\d+$", RegexOption.IGNORE_CASE),
     )
 
     fun isGameLabel(text: String): Boolean {
