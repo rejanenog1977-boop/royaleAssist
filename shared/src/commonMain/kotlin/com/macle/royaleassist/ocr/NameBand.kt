@@ -73,26 +73,25 @@ object NameBand {
         )
     }
 
+    /** White frame around the mask: recognizers misread text that touches the image edge. */
+    const val BORDER = 4
+
     /**
-     * [box] of [img] as black text on white: warm pixels (and one pixel around each, so thin strokes
-     * survive the upscaling) black, everything else white.
+     * [box] of [img] as black text on white, framed by [BORDER] white pixels: name-coloured pixels
+     * black, everything else white. Not thickened: on the phone scans the thickened version filled the
+     * counters of O/P/D and read as noise, the plain one read "cHOMpi" and "無課KiNCMI".
      */
     fun warmMask(img: ArgbImage, box: Box): ArgbImage {
         val l = box.left.coerceIn(0, img.width - 1)
         val t = box.top.coerceIn(0, img.height - 1)
         val w = (box.right.coerceIn(l + 1, img.width)) - l
         val h = (box.bottom.coerceIn(t + 1, img.height)) - t
-        val warm = BooleanArray(w * h)
-        for (y in 0 until h) for (x in 0 until w) warm[y * w + x] = ColorStats.isWarm(img.getPixel(l + x, t + y))
-        val out = IntArray(w * h) { WHITE }
+        val ow = w + 2 * BORDER
+        val out = IntArray(ow * (h + 2 * BORDER)) { WHITE }
         for (y in 0 until h) for (x in 0 until w) {
-            if (!warm[y * w + x]) continue
-            for (dy in -1..1) for (dx in -1..1) {
-                val nx = x + dx; val ny = y + dy
-                if (nx in 0 until w && ny in 0 until h) out[ny * w + nx] = BLACK
-            }
+            if (ColorStats.isWarm(img.getPixel(l + x, t + y))) out[(y + BORDER) * ow + x + BORDER] = BLACK
         }
-        return ArgbImage(w, h, out)
+        return ArgbImage(ow, h + 2 * BORDER, out)
     }
 
     private const val WHITE = -1          // 0xFFFFFFFF

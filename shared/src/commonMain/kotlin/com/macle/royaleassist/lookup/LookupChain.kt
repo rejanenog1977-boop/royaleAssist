@@ -154,7 +154,7 @@ class LookupChain(
                     .sortedByDescending { it.clanSim }
                     .map { it.hit.clanTag!! to (it.hit.clanName ?: clan) }
                 // The clan slot sometimes shows a tag ("Klan: #GORGQPCJ"): use it directly.
-                val tagged = CLAN_TAG_RE.find(clan)?.groupValues?.get(1)?.uppercase()?.let { listOf(it to clan) }.orEmpty()
+                val tagged = CLAN_TAG_RE.find(clan)?.groupValues?.get(1)?.replace(" ", "")?.uppercase()?.let { listOf(it to clan) }.orEmpty()
                 val cards = if (tagged.isNotEmpty()) emptyList() else RoyaleApiWeb.parseClanCards(http.getHtml(RoyaleApiWeb.clanSearchUrl(clan)))
                 // Short or emoji-decorated names ("⚽JP⚽" read as "JP") cannot be found by name: check
                 // many more clans, exact clan-name matches first, then the biggest.
@@ -761,7 +761,7 @@ class LookupChain(
         const val MIN_NAME_SIM = 0.72
         const val MAX_CLAN_PAGES = 6
         /** A clan tag written in the clan slot, e.g. "Klan: #GORGQPCJ" or "Clan #GVGVVGUO". */
-        private val CLAN_TAG_RE = Regex("#\\s*([0289PYLQGRJCUVO]{6,10})\\b", RegexOption.IGNORE_CASE)
+        private val CLAN_TAG_RE = Regex("#\\s*([0289PYLQGRJCUVO](?:\\s?[0289PYLQGRJCUVO]){5,9})\\b", RegexOption.IGNORE_CASE)
 
         /**
          * Search variants for names with symbols or mixed scripts: symbols replaced by spaces, and

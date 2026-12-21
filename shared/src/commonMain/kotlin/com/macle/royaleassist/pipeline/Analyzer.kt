@@ -157,7 +157,7 @@ class Analyzer(
         // letters, the clan's left edge shows where the name really starts.
         val below = o.lines.filter { it !== name && it.box.top >= name.box.centerY && it.box.top - name.box.bottom < name.box.height * 2 }
         val alignLeft = below.minOfOrNull { it.box.left }?.takeIf { it < name.box.left && name.box.left - it < name.box.height * 2 }
-        val newName = reread(src, name, preferKorean = false, notes, alignLeft)
+        val newName = reread(src, name, preferKorean = false, notes, alignLeft, keyName = true)
         val hangul = StringSim.hasHangul(newName.text)
         val newClan = o.pick.clan?.let { reread(src, it, preferKorean = hangul, notes) }
         if (newName === name && newClan === o.pick.clan) return o.copy(refinements = o.refinements + notes)
@@ -168,6 +168,7 @@ class Analyzer(
     private suspend fun reread(
         src: ArgbImage, line: OcrLine, preferKorean: Boolean, notes: MutableList<String>, alignLeft: Int? = null,
         allModels: Boolean = false,
+        keyName: Boolean = false,
     ): OcrLine {
         val b = line.box
         val h = b.height.coerceAtLeast(1)
@@ -196,18 +197,40 @@ class Analyzer(
                 "$source+2nd", warmth = line.warmth,
             )
         }
-        val desc = readings.joinToString { "${it.source.removeSuffix("+2nd")}='${it.text}' ${fmt2(it.confidence)}" }
+        // The name is drawn pink: read it again as black-on-white text keyed by that colour, which strips the
+        // outline, the gradient and the tinted arena behind it. This also reads "無課kinchi" as 無課KiNCMI where
+        // the plain crop gave "無課GT".
+        val keyed = if (keyName && line.warmth >= NamePicker.WARM) {
+            val (kimg, ks) = Preprocess.apply(NameBand.warmMask(src, padded), Prep.UPSCALE, forcedScale = scale)
+            ocr.recognizeRaw(kimg, ks, if (latinOnly) setOf("latin") else null).mapNotNull { (source, ls) ->
+                val top = b.top - padded.top + NameBand.BORDER
+                val bottom = b.bottom - padded.top + NameBand.BORDER
+                val row = ls.filter { it.box.centerY in top..bottom }.sortedBy { it.box.left }
+                if (row.isEmpty()) null
+                else OcrLine(
+                    trimStrayTokens(row.joinToString(" ") { it.text }), b, row.map { it.confidence }.average().toFloat(),
+                    "$source+2nd+key", warmth = line.warmth,
+                )
+            }
+        } else emptyList()
+        val allReadings = readings + keyed
+        val desc = allReadings.joinToString { "${it.source.removeSuffix("+2nd")}='${it.text}' ${fmt2(it.confidence)}" }
         // ML Kit's Korean model cannot emit lone jamo: a jamo clan like "ㅅㅁㅂ" comes back as weak
         // syllables ("스므", 0.17). Prefer it only when it is reasonably confident; otherwise the
         // CJK reading stays and the 人口日 -> ㅅㅁㅂ homoglyph fold in StringSim matches it.
-        val korean = readings.firstOrNull { it.source == "korean+2nd" && StringSim.hasHangul(it.text) && it.confidence >= 0.4f }
+        val korean = allReadings.firstOrNull { it.source == "korean+2nd" && StringSim.hasHangul(it.text) && it.confidence >= 0.4f }
         val chosen = if (preferKorean && korean != null && !StringSim.hasHangul(line.text)) {
             korean
         } else {
             val script = Scripts.dominant(line.text)
-            readings
-                .filter { r -> Scripts.fitFraction(r.text, r.source.removeSuffix("+2nd")) >= 0.5 || allModels && Scripts.mixedFit(r.text, r.source) }
-                .filter { r -> Scripts.dominant(r.text) == script || preferKorean && StringSim.hasHangul(r.text) }
+            val origCjk = line.text.any { isCjk(it) }
+            allReadings
+                .filter { r ->
+                    val base = r.source.substringBefore("+")
+                    Scripts.fitFraction(r.text, base) >= 0.5 || (allModels || r.source.endsWith("+key")) && Scripts.mixedFit(r.text, base)
+                }
+                .filter { r -> r.source.endsWith("+key") || Scripts.dominant(r.text) == script || preferKorean && StringSim.hasHangul(r.text) }
+                .filter { r -> !origCjk || r.text.any { isCjk(it) } }
                 .filter { r -> Scripts.letterCount(r.text) >= Scripts.letterCount(line.text) * 0.6 }
                 .maxByOrNull { it.confidence }
                 // Fewer letters than the first reading (a dropped "M" in "MajiNBuu") needs a clear

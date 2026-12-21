@@ -31,10 +31,20 @@ object ColorStats {
         return if (n == 0) 0.0 else warm.toDouble() / n
     }
 
+    /**
+     * Name colour: pink/magenta (hue 295-355), or a very saturated, bright orange/yellow/red. The
+     * arena background behind the HUD is often a plain orange tint (saturation 0.5-0.6); the old test
+     * counted it, so clan and league lines scored 7-10% "warm" against the 8% limit. Measured on phone
+     * screenshots: name 27-38% pink, clan and league lines 0%.
+     */
     internal fun isWarm(c: Int): Boolean {
         val hsv = colorToHsv(c)
         val h = hsv[0]
-        return hsv[1] > 0.45f && hsv[2] > 0.55f && (h >= 290f || h < 70f)
+        val s = hsv[1]
+        val v = hsv[2]
+        val pink = s > 0.45f && v > 0.6f && h >= 295f && h <= 355f
+        val vivid = s > 0.8f && v > 0.85f && (h < 65f || h >= 350f)
+        return pink || vivid
     }
 
     /**

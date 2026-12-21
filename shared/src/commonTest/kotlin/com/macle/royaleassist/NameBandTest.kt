@@ -39,12 +39,26 @@ class NameBandTest {
     }
 
     @Test
-    fun maskIsBlackTextOnWhite() {
+    fun maskIsBlackTextOnWhiteWithAFrame() {
         val img = image(60, 30) { x, y -> if (x in 20..30 && y in 10..18) pink else null }
         val m = NameBand.warmMask(img, Box(0, 0, 60, 30))
-        assertEquals(60, m.width)
-        assertEquals(0xFF000000.toInt(), m.getPixel(25, 14))
+        val b = NameBand.BORDER
+        assertEquals(60 + 2 * b, m.width)
+        assertEquals(30 + 2 * b, m.height)
+        assertEquals(0xFF000000.toInt(), m.getPixel(25 + b, 14 + b))
+        assertEquals(-1, m.getPixel(19 + b, 14 + b))   // not thickened
         assertEquals(-1, m.getPixel(2, 2))
-        assertEquals(-1, m.getPixel(55, 25))
+    }
+
+    @Test
+    fun arenaTintIsNotNameColour() {
+        // Plain orange arena tint (saturation ~0.6) behind the HUD: the old test counted it as "warm".
+        val tint = 0xFFE69C5A.toInt()
+        val orangeName = 0xFFFFC800.toInt()
+        val frame = image(10, 10) { _, _ -> tint }
+        assertEquals(0.0, com.macle.royaleassist.ocr.ColorStats.warmFraction(frame, Box(0, 0, 10, 10)), 1e-9)
+        assertTrue(com.macle.royaleassist.ocr.ColorStats.isWarm(pink))
+        assertTrue(com.macle.royaleassist.ocr.ColorStats.isWarm(orangeName))
+        assertTrue(!com.macle.royaleassist.ocr.ColorStats.isWarm(tint))
     }
 }
