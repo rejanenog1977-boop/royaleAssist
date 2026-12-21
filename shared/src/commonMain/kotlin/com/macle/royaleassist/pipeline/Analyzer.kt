@@ -336,8 +336,8 @@ class Analyzer(
         return Analysis(o, lookup.lookup(name.text, o.pick.hint()))
     }
 
-    suspend fun lookupPick(pick: NamePick, origin: LookupOrigin = LookupOrigin.Overlay): LookupResult? =
-        pick.name?.let { lookup.lookup(it.text, pick.hint(), origin = origin) }
+    suspend fun lookupPick(pick: NamePick, origin: LookupOrigin = LookupOrigin.Overlay, bypassCache: Boolean = false): LookupResult? =
+        pick.name?.let { lookup.lookup(it.text, pick.hint(), bypassCache = bypassCache, origin = origin) }
 
     companion object {
         /** "7あぎったん。" -> "あぎったん": a lone leading digit/symbol stuck to CJK/kana text and trailing 。. */

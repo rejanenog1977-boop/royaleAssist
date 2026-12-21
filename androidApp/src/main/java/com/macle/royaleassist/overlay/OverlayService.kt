@@ -563,7 +563,9 @@ class OverlayService : Service() {
             val tHash0 = System.currentTimeMillis()
             // The shared code works on plain ARGB pixels; one copy of the frame serves the hash, OCR and keys.
             val frame = withContext(Dispatchers.Default) { bmp.toArgbImage() }
-            val hit = try {
+            // Every scan starts from scratch: no replayed screen, no cached lookup. Wrong players kept
+            // reappearing from memory after the first match; a fresh scan costs a few hundred ms more.
+            val hit = if (ALWAYS_FRESH) null else try {
                 withContext(Dispatchers.Default) { app.screenCache.find(frame) }
             } catch (e: CancellationException) {
                 throw e
@@ -585,11 +587,11 @@ class OverlayService : Service() {
                 return
             }
             val tLookup0 = System.currentTimeMillis()
-            val result = app.analyzer.lookupPick(ocr.pick)
+            val result = app.analyzer.lookupPick(ocr.pick, bypassCache = ALWAYS_FRESH)
             val total = System.currentTimeMillis() - t0
             L.i("service: scan done in $total ms (ocr ${ocr.millis} ms, ${ocr.mode}${if (ocr.expanded) ", region grown" else ""})")
             // Remember this screen for an instant answer on the next tap.
-            val keys = if (result?.stats != null) withContext(Dispatchers.Default) { app.screenCache.keysFor(frame, ocr.pick) } else null
+            val keys = if (!ALWAYS_FRESH && result?.stats != null) withContext(Dispatchers.Default) { app.screenCache.keysFor(frame, ocr.pick) } else null
             lastScreenKeys = keys
             if (keys != null && result != null) app.appScope.launch { runCatching { app.screenCache.put(keys, result) }.onFailure { L.w("service: screen cache put failed: ${it.message}") } }
             if (save) {
@@ -730,6 +732,8 @@ class OverlayService : Service() {
     }
 
     companion object {
+        /** true: each scan ignores the screen cache and the lookup cache (see runScan). */
+        private const val ALWAYS_FRESH = true
         const val ACTION_START = "com.macle.royaleassist.START"
         const val ACTION_STOP = "com.macle.royaleassist.STOP"
         const val ACTION_CAPTURE = "com.macle.royaleassist.CAPTURE"
