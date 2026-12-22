@@ -23,8 +23,8 @@ class CaseFixTest {
 
     @Test
     fun wrongCapitalIsLowered() {
-        // "Sam" read as "SAM": S is tall, a and m are x-height.
-        assertEquals("Sam", CaseFix.fix("SAM", g(5, 10, 10)))
+        // "Som" read as "SOM": S is tall, O and M are x-height. (a/A differ in shape, so they are never touched.)
+        assertEquals("Som", CaseFix.fix("SOM", g(5, 10, 10)))
         // A capital that is really short ("sOs" -> "sos"): O10 sits at x-height like its neighbours.
         assertEquals("Sos", CaseFix.fix("SOs", g(5, 10, 10)))
     }
