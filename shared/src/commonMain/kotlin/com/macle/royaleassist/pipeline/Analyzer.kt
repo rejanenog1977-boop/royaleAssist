@@ -136,8 +136,15 @@ class Analyzer(
         val (img, scale) = Preprocess.apply(src, prep, forcedScale)
         val rec = ocr.recognizeDetailed(img, scale)
         val lines0 = rec.merged.map { it.copy(warmth = ColorStats.warmFraction(src, it.box)) }
-        val pick0 = NamePicker.pick(lines0, exclude)
-        var o = OcrOutcome(lines0, pick0, false, 0, mode = "full-screen", crop = src, raw = rec.raw)
+        var lines1 = lines0
+        var pick0 = NamePicker.pick(lines0, exclude)
+        if (pick0.name == null) {
+            // The recognizers returned no usable line (a short pink "Saif" next to an Arabic clan): find the
+            // name by its colour and read that band on its own.
+            val byColour = nameFromColour(src, lines0, exclude)
+            if (byColour != null) { lines1 = byColour.first; pick0 = byColour.second }
+        }
+        var o = OcrOutcome(lines1, pick0, false, 0, mode = "full-screen", crop = src, raw = rec.raw)
         if (secondPass) o = refine(src, o)
         if (useTesseract) o = withTesseract(src, o)
         val ms = nowMillis() - t0
@@ -249,6 +256,18 @@ class Analyzer(
         return chosen ?: line
     }
 
+    /** Last resort when nothing name-like was read: the densest pink/orange band of [src], read as a name. */
+    private suspend fun nameFromColour(src: ArgbImage, lines: List<OcrLine>, exclude: Box?): Pair<List<OcrLine>, NamePick>? {
+        val whole = Box(0, 0, src.width, src.height)
+        val band = NameBand.find(src, whole) ?: return null
+        val found = readNameBand(src, whole, band.height) ?: return null
+        val all = (lines + found).sortedBy { it.box.top }
+        val pick = NamePicker.pick(all, exclude)
+        if (pick.name == null) return null
+        L.i("analyze: no usable line; name '${found.text}' found by colour in $band")
+        return all to pick.copy(reason = "name found by colour (no usable line): ${pick.reason}")
+    }
+
     private suspend fun applyTesseract(src: ArgbImage, lines0: List<OcrLine>, pick0: NamePick): Triple<List<OcrLine>, NamePick, Boolean> {
         var lines = lines0
         var pick = pick0
@@ -263,7 +282,7 @@ class Analyzer(
                 if (above != null) {
                     // A short Latin name ("YE") is read by ML Kit's Latin model on the upscaled strip first;
                     // Tesseract's Arabic model would turn it into Arabic look-alikes.
-                    val latin = readNameBand(src, above, name.box)
+                    val latin = readNameBand(src, above, name.box.height)
                     val tess = if (latin == null) {
                         tesseract.readLine(src.crop(above.left, above.top, above.width, above.height)).firstOrNull()
                             ?.takeIf { acceptTesseract(it, mlKitConfidence = 0f) }
@@ -303,10 +322,10 @@ class Analyzer(
      * by every ML Kit model at 3-6x; the most confident reading in a script its model fits wins
      * (a tie goes to the Latin model). Null when nothing name-like is read.
      */
-    private suspend fun readNameBand(src: ArgbImage, strip: Box, clan: Box): OcrLine? {
+    private suspend fun readNameBand(src: ArgbImage, strip: Box, fallbackHeight: Int): OcrLine? {
         val band = NameBand.find(src, strip)
         val area = band ?: strip
-        val h = (band?.height ?: clan.height).coerceAtLeast(1)
+        val h = (band?.height ?: fallbackHeight).coerceAtLeast(1)
         val scale = (110f / h).coerceIn(3f, 6f)
         val variants = buildList {
             add("crop" to src.crop(area.left, area.top, area.width, area.height))
