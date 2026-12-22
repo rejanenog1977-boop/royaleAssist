@@ -44,6 +44,7 @@ class OfficialApi(private val http: HttpClients) {
             threeCrownWins = threeCrownWins,
             battleCount = battleCount,
             arena = arena?.name,
+            league = currentPathOfLegendSeasonResult?.leagueNumber,
             deck = currentDeck.map { it.name },
             source = "Clash Royale API",
         )

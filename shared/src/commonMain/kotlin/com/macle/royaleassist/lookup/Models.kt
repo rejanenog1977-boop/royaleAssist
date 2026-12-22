@@ -156,7 +156,12 @@ data class ApiPlayer(
     val clan: ApiPlayerClan? = null,
     val arena: ApiArena? = null,
     val currentDeck: List<ApiCard> = emptyList(),
+    /** Path of Legends result of the current season; `leagueNumber` is the "Liga 5" the HUD shows. */
+    val currentPathOfLegendSeasonResult: ApiPathResult? = null,
 )
+
+@Serializable
+data class ApiPathResult(val leagueNumber: Int? = null, val trophies: Int? = null)
 
 @Serializable
 data class ApiPlayerClan(val tag: String, val name: String)

@@ -352,15 +352,30 @@ class LookupChain(
         val profiled = pool.take(MAX_TIE_PROFILES)
         if (ctx.hint.league != null || ctx.hint.trophies != null) {
             for (c in profiled) {
-                if (ctx.cloudflareBlocked) break
-                try {
-                    RoyaleApiWeb.parseProfile(http.getHtml(RoyaleApiWeb.playerUrl(c.hit.tag)), c.hit.tag)?.let { ctx.profiles[c.hit.tag] = it }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: CloudflareBlockedException) {
-                    ctx.cloudflareBlocked = true
-                } catch (e: Exception) {
-                    ctx.log("tie-break: profile #${c.hit.tag} failed: ${e.message}")
+                // The official API gives the ranked league without RoyaleAPI's browser check; the web page
+                // is the fallback (and the only source without a token).
+                val viaApi = ctx.token?.let { t ->
+                    try {
+                        api.player(c.hit.tag, t).toStats().takeIf { it.league != null }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ctx.log("tie-break: official profile #${c.hit.tag} failed: ${e.message}")
+                        null
+                    }
+                }
+                if (viaApi != null) {
+                    ctx.profiles[c.hit.tag] = viaApi
+                } else if (!ctx.cloudflareBlocked) {
+                    try {
+                        RoyaleApiWeb.parseProfile(http.getHtml(RoyaleApiWeb.playerUrl(c.hit.tag)), c.hit.tag)?.let { ctx.profiles[c.hit.tag] = it }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: CloudflareBlockedException) {
+                        ctx.cloudflareBlocked = true
+                    } catch (e: Exception) {
+                        ctx.log("tie-break: profile #${c.hit.tag} failed: ${e.message}")
+                    }
                 }
                 ctx.profiles[c.hit.tag]?.let { p -> ctx.log("tie-break: #${c.hit.tag} League ${p.league ?: "?"}, ${p.trophies ?: "?"} trophies") }
             }
