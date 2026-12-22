@@ -8,6 +8,7 @@ import com.macle.royaleassist.lookup.LookupResult
 import com.macle.royaleassist.ocr.Box
 import com.macle.royaleassist.ocr.ColorStats
 import com.macle.royaleassist.lookup.StringSim
+import com.macle.royaleassist.ocr.CaseFix
 import com.macle.royaleassist.ocr.NameBand
 import com.macle.royaleassist.ocr.NamePick
 import com.macle.royaleassist.ocr.NamePicker
@@ -147,6 +148,7 @@ class Analyzer(
         var o = OcrOutcome(lines1, pick0, false, 0, mode = "full-screen", crop = src, raw = rec.raw)
         if (secondPass) o = refine(src, o)
         if (useTesseract) o = withTesseract(src, o)
+        o = fixNameCase(src, o)
         val ms = nowMillis() - t0
         L.i("analyze: name='${o.pick.name?.text}' (${o.pick.name?.source}) clan='${o.pick.clan?.text}' lines=${o.lines.size} in $ms ms: ${o.pick.reason}")
         return o.copy(millis = ms)
@@ -254,6 +256,19 @@ class Analyzer(
         L.i("refine: $note")
         notes += note
         return chosen ?: line
+    }
+
+    /** Corrects the case of the picked Latin name from the heights of its pink letters ([CaseFix]). */
+    private fun fixNameCase(src: ArgbImage, o: OcrOutcome): OcrOutcome {
+        val name = o.pick.name ?: return o
+        if (name.warmth < NamePicker.WARM) return o
+        val b = name.box
+        val area = Box((b.left - 2).coerceAtLeast(0), (b.top - 2).coerceAtLeast(0), (b.right + 2).coerceAtMost(src.width), (b.bottom + 2).coerceAtMost(src.height))
+        val fixed = CaseFix.fix(name.text, NameBand.components(src, area))
+        if (fixed == name.text) return o
+        L.i("analyze: case of '${name.text}' corrected to '$fixed' from the letter heights")
+        val newName = name.copy(text = fixed)
+        return o.copy(lines = o.lines.map { if (it === name) newName else it }, pick = o.pick.copy(name = newName))
     }
 
     /** Last resort when nothing name-like was read: the densest pink/orange band of [src], read as a name. */

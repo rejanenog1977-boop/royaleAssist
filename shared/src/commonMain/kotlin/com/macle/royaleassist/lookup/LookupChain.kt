@@ -301,9 +301,11 @@ class LookupChain(
         if (best0 != null && best0.nameSim >= MIN_NAME_SIM) {
             ctx.log("no strong match; using best weak candidate ${describe(best0)}")
             val best = weakTieByRecency(ctx, best0)
-            val note = if (ctx.noClan && !best.hit.clanName.isNullOrBlank()) {
+            val noClanNote = if (ctx.noClan && !best.hit.clanName.isNullOrBlank()) {
                 "The opponent showed No Clan; this player is in ${best.hit.clanName}."
             } else null
+            val tokenNote = if (ctx.token == null) "No Supercell token set: clan search is off." else null
+            val note = listOfNotNull(noClanNote, tokenNote).joinToString(" ").ifEmpty { null }
             return finish(ctx, best, bestFrom ?: "best weak candidate", alternatives(ctx, best), strong = false, note = note)
         }
         ctx.log("no strategy found a player")
@@ -734,6 +736,7 @@ class LookupChain(
         const val MAX_DECKS = 3
         /** Candidates within this score of the best are treated as tied. */
         const val TIE_MARGIN = 0.02
+        const val CASE_PENALTY = 0.03
         const val MAX_TIE_PROFILES = 4
         /** Tied candidates whose battle logs are read for the recency tie-break. */
         const val MAX_RECENCY_CHECKS = 12
@@ -891,7 +894,11 @@ class LookupChain(
             )
             val cs = if (clan != null) StringSim.clanSimilarity(hit.clanName, clan) else 0.0
             val score = if (clan != null) ns * 0.6 + cs * 0.4 else ns
-            return Scored(hit, ns, cs, score)
+            // Names are case-sensitive in the game: a player whose name differs from the (mixed-case) reading
+            // only by case ranks below one that matches exactly, by more than [TIE_MARGIN].
+            val mixed = name.any { it.isUpperCase() } && name.any { it.isLowerCase() }
+            val caseOnly = mixed && hit.name.trim() != name.trim() && hit.name.trim().equals(name.trim(), ignoreCase = true)
+            return Scored(hit, ns, cs, if (caseOnly) (score - CASE_PENALTY).coerceAtLeast(0.0) else score)
         }
 
         fun isStrong(s: Scored, clan: String?) =

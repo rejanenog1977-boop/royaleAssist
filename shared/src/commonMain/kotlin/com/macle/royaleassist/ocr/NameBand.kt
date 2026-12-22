@@ -73,6 +73,59 @@ object NameBand {
         )
     }
 
+    /**
+     * Glyph boxes (8-connected name-coloured blobs, left to right) inside [box], in [img] coordinates. The
+     * dot of an i/j and accents are merged into their letter. Used to read letter sizes for [CaseFix].
+     */
+    fun components(img: ArgbImage, box: Box, minArea: Int = 6): List<Box> {
+        val l = box.left.coerceIn(0, img.width - 1)
+        val t = box.top.coerceIn(0, img.height - 1)
+        val w = box.right.coerceIn(l + 1, img.width) - l
+        val h = box.bottom.coerceIn(t + 1, img.height) - t
+        val warm = BooleanArray(w * h) { ColorStats.isWarm(img.getPixel(l + it % w, t + it / w)) }
+        val seen = BooleanArray(w * h)
+        val blobs = mutableListOf<Box>()
+        val stack = IntArray(w * h)
+        for (start in warm.indices) {
+            if (!warm[start] || seen[start]) continue
+            var sp = 0
+            stack[sp++] = start; seen[start] = true
+            var minX = w; var minY = h; var maxX = 0; var maxY = 0; var area = 0
+            while (sp > 0) {
+                val i = stack[--sp]
+                val x = i % w; val y = i / w
+                area++
+                if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = x + dx; val ny = y + dy
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+                    val ni = ny * w + nx
+                    if (warm[ni] && !seen[ni]) { seen[ni] = true; stack[sp++] = ni }
+                }
+            }
+            if (area >= minArea) blobs += Box(l + minX, t + minY, l + maxX + 1, t + maxY + 1)
+        }
+        // Merge small blobs (i/j dots, accents) into the letter below them.
+        val tall = blobs.maxOfOrNull { it.height } ?: return emptyList()
+        val merged = blobs.sortedBy { it.left }.toMutableList()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (a in merged.toList()) {
+                if (a.height >= tall * 0.4) continue
+                val b = merged.firstOrNull { o ->
+                    o !== a && o.height >= tall * 0.4 && a.bottom <= o.top + 2 &&
+                        minOf(a.right, o.right) - maxOf(a.left, o.left) >= minOf(a.width, o.width) / 2
+                } ?: continue
+                merged.remove(a); merged.remove(b)
+                merged += Box(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+                changed = true
+                break
+            }
+        }
+        return merged.sortedBy { it.left }
+    }
+
     /** White frame around the mask: recognizers misread text that touches the image edge. */
     const val BORDER = 4
 
