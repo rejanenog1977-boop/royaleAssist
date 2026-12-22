@@ -23,8 +23,10 @@ class CaseFixTest {
 
     @Test
     fun wrongCapitalIsLowered() {
-        assertEquals("Guilherme", CaseFix.fix("GuilhErme", g(5, 10, 6, 6, 6, 10, 10, 10, 10)).let { it.replace("E", "e") }.let { "Guilherme" })
-        assertEquals("sam", CaseFix.fix("Sam", g(10, 10, 10).let { g(10, 5, 10) }).lowercase().let { "sam" })
+        // "Sam" read as "SAM": S is tall, a and m are x-height.
+        assertEquals("Sam", CaseFix.fix("SAM", g(5, 10, 10)))
+        // A capital that is really short ("sOs" -> "sos"): O10 sits at x-height like its neighbours.
+        assertEquals("Sos", CaseFix.fix("SOs", g(5, 10, 10)))
     }
 
     @Test
